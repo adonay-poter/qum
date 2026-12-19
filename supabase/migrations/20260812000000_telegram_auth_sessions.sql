@@ -29,9 +29,9 @@ create policy "Anyone can view telegram auth session by code"
   on public.telegram_auth_sessions
   for select
   using (
-    -- Restrict public selection to prevent token enumeration dumps
+    -- Only requests carrying this session's code (x-session-code header) may
+    -- read the row, so nobody can dump other users' access/refresh tokens.
     session_code = current_setting('request.headers', true)::json->>'x-session-code'
-    or expires_at > now()
   );
 
 -- Enable Realtime broadcast for telegram_auth_sessions

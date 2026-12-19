@@ -13,13 +13,14 @@ export interface TelegramLoginButtonProps {
 }
 
 export function TelegramLoginButton({
-  botName = import.meta.env.VITE_TELEGRAM_BOT_NAME ?? 'vMebachabot',
+  botName = import.meta.env.VITE_TELEGRAM_BOT_NAME ?? 'quickurgebot',
   className = '',
   onAuthSuccess,
   onError,
 }: TelegramLoginButtonProps) {
   const [waiting, setWaiting] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [telegramUrl, setTelegramUrl] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
 
   const cleanBotName = botName.replace(/^@/, '').trim();
@@ -33,6 +34,9 @@ export function TelegramLoginButton({
   }, []);
 
   const handleStartTelegramAuth = async () => {
+    // Open the tab synchronously, while the click still counts as a user
+    // gesture. Browsers silently block window.open() after an await.
+    const telegramWindow = window.open('', '_blank');
     setLoading(true);
     try {
       const sessionCode = await createTelegramAuthSession();
@@ -63,9 +67,16 @@ export function TelegramLoginButton({
       setLoading(false);
 
       // Open Telegram App via Deep Link (or web fallback)
-      const telegramUrl = `https://t.me/${cleanBotName}?start=auth_${sessionCode}`;
-      window.open(telegramUrl, '_blank');
+      const url = `https://t.me/${cleanBotName}?start=auth_${sessionCode}`;
+      setTelegramUrl(url);
+      if (telegramWindow) {
+        telegramWindow.location.href = url;
+      } else {
+        // Popup blocked and no window to reuse: navigate this tab instead.
+        window.location.href = url;
+      }
     } catch (err: unknown) {
+      if (telegramWindow) telegramWindow.close();
       setLoading(false);
       setWaiting(false);
       const e = err instanceof Error ? err : new Error('Telegram login failed');
@@ -80,6 +91,7 @@ export function TelegramLoginButton({
     }
     setWaiting(false);
     setLoading(false);
+    setTelegramUrl(null);
   };
 
   if (waiting) {
@@ -95,6 +107,16 @@ export function TelegramLoginButton({
         <p className="text-xs text-secondary max-w-xs">
           Tap <span className="font-semibold text-primary">"START"</span> in Telegram to complete login.
         </p>
+        {telegramUrl && (
+          <a
+            href={telegramUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-semibold text-[#24A1DE] underline hover:text-primary transition-colors"
+          >
+            Telegram didn't open? Tap here
+          </a>
+        )}
         <button
           type="button"
           onClick={handleCancel}

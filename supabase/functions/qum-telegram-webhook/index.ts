@@ -8,7 +8,17 @@ Deno.serve(async (req: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN")?.trim();
+  // Qum has its own bot (@quickurgebot). QUM_TELEGRAM_BOT_TOKEN is preferred;
+  // TELEGRAM_BOT_TOKEN is only a legacy fallback and is shared with other
+  // functions on this project, so it may point at a different bot.
+  const qumBotToken = Deno.env.get("QUM_TELEGRAM_BOT_TOKEN")?.trim();
+  const sharedBotToken = Deno.env.get("TELEGRAM_BOT_TOKEN")?.trim();
+  const botToken = qumBotToken || sharedBotToken;
+  const tokenSource = qumBotToken
+    ? "QUM_TELEGRAM_BOT_TOKEN"
+    : sharedBotToken
+      ? "TELEGRAM_BOT_TOKEN"
+      : null;
   const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim();
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
 
@@ -17,6 +27,34 @@ Deno.serve(async (req: Request) => {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
+  }
+
+  // Health/diagnostic probe. Only exposes public bot info plus which env var
+  // the token was read from — never the token itself.
+  if (req.method === "GET") {
+    const url = new URL(req.url);
+    if (url.searchParams.get("action") === "bot_info") {
+      if (!botToken) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "No bot token configured (set QUM_TELEGRAM_BOT_TOKEN)" }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      try {
+        const meRes = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
+        const meData = await meRes.json();
+        return new Response(JSON.stringify({ ...meData, token_source: tokenSource }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      } catch (e: any) {
+        return new Response(JSON.stringify({ ok: false, error: e?.message ?? String(e) }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+    return new Response("OK", { status: 200, headers: corsHeaders });
   }
 
   let update: any;
@@ -255,7 +293,7 @@ Deno.serve(async (req: Request) => {
         );
       }
     } catch (e: any) {
-      console.error("Error in telegram-bot-webhook:", e);
+      console.error("Error in qum-telegram-webhook:", e);
       if (botToken) {
         await sendTelegramMessage(botToken, chatId, `❌ Internal error: ${e?.message ?? String(e)}`);
       }

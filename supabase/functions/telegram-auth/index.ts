@@ -34,7 +34,9 @@ Deno.serve(async (req) => {
     return jsonError("Missing required Telegram auth fields (id, auth_date, hash)", 400);
   }
 
-  const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN")?.trim();
+  const botToken =
+    Deno.env.get("QUM_TELEGRAM_BOT_TOKEN")?.trim() ||
+    Deno.env.get("TELEGRAM_BOT_TOKEN")?.trim();
   
   if (botToken) {
     // 1. Verify HMAC-SHA256 signature
@@ -49,7 +51,7 @@ Deno.serve(async (req) => {
       return jsonError("Telegram login token has expired (auth_date too old)", 401);
     }
   } else {
-    console.warn("TELEGRAM_BOT_TOKEN is not configured on Supabase Edge Function environment.");
+    console.warn("QUM_TELEGRAM_BOT_TOKEN is not configured on Supabase Edge Function environment.");
   }
 
   // 3. Initialize Supabase Admin Client

@@ -1,4 +1,5 @@
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@supabase/supabase-js';
+import { supabase, supabaseUrl, supabaseAnonKey } from '@/lib/supabase';
 
 export interface TelegramAuthSessionTokens {
   access_token: string;
@@ -27,8 +28,13 @@ export async function createTelegramAuthSession(): Promise<string | null> {
 }
 
 /**
- * Subscribes via Realtime (and fallback polling) to watch for session approval.
- * Triggers callback when status changes to 'approved'.
+ * Watches for session approval and triggers the callback once the webhook
+ * function marks the row as 'approved' with fresh session tokens.
+ *
+ * Completion is driven by polling (every 2 seconds): the RLS select policy on
+ * telegram_auth_sessions only exposes rows to requests carrying a matching
+ * `x-session-code` header, and the Realtime channel cannot send custom
+ * headers. The Realtime subscription is kept only as a best-effort fast path.
  */
 export function subscribeToTelegramAuthSession(
   sessionCode: string,
@@ -43,7 +49,16 @@ export function subscribeToTelegramAuthSession(
     onApproved(tokens);
   };
 
-  // 1. Supabase Realtime Subscription
+  // REST-only client scoped to this session via the header the RLS policy checks.
+  const sessionClient =
+    supabaseUrl && supabaseAnonKey
+      ? createClient(supabaseUrl, supabaseAnonKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { 'x-session-code': sessionCode } },
+        })
+      : null;
+
+  // 1. Supabase Realtime Subscription (best-effort fast path)
   const channel = supabase
     .channel(`telegram-auth-${sessionCode}`)
     .on(
@@ -70,10 +85,10 @@ export function subscribeToTelegramAuthSession(
     )
     .subscribe();
 
-  // 2. Fallback Polling every 2 seconds (in case WebSocket reconnects on mobile)
+  // 2. Polling every 2 seconds via the header-scoped client (reliable path)
   const pollInterval = setInterval(async () => {
-    if (isDone) return;
-    const { data } = await supabase
+    if (isDone || !sessionClient) return;
+    const { data } = await sessionClient
       .from('telegram_auth_sessions')
       .select('status, access_token, refresh_token')
       .eq('session_code', sessionCode)
