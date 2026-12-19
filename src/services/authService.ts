@@ -5,23 +5,13 @@ import { useProfileStore } from '@/stores/profileStore';
 import { useCommitmentStore } from '@/stores/commitmentStore';
 import { useWaveStore } from '@/stores/waveStore';
 
-export interface TelegramUserPayload {
-  id: number;
-  first_name?: string;
-  last_name?: string;
-  username?: string;
-  photo_url?: string;
-  auth_date: number;
-  hash: string;
-}
-
-/** Authenticates with Telegram widget payload via Supabase Edge Function */
-export async function signInWithTelegramPayload(payload: TelegramUserPayload) {
+/** Authenticates with a Telegram OIDC id_token via Supabase Edge Function */
+export async function signInWithTelegramIdToken(idToken: string, nonce: string) {
   const { data, error } = await supabase.functions.invoke<{
     session: { access_token: string; refresh_token: string };
     user: unknown;
-  }>('telegram-auth', {
-    body: payload,
+  }>('telegram-oidc-auth', {
+    body: { id_token: idToken, nonce },
   });
 
   if (error) {
