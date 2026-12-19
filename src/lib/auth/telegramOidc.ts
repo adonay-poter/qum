@@ -66,6 +66,21 @@ export interface TelegramOidcCallback {
   codeVerifier: string;
 }
 
+/**
+ * True when the current URL is a Telegram OIDC callback. /auth/callback is
+ * shared with the email confirmation flow, so the app must not treat these
+ * params as an email confirmation link.
+ */
+export function isTelegramOidcCallback(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.location.pathname.replace(/\/$/, '') !== '/auth/callback') return false;
+
+  const params = new URLSearchParams(window.location.search);
+  if (!params.get('code') || !params.get('state')) return false;
+
+  return Boolean(sessionStorage.getItem(STORAGE_KEY));
+}
+
 /** Reads and validates the callback params, clearing them from the URL. */
 export function consumeTelegramOidcCallback(): TelegramOidcCallback | { error: string } | null {
   if (window.location.pathname !== '/auth/callback') return null;

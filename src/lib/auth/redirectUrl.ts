@@ -1,5 +1,6 @@
 import { getAuthDeepLinkUrl } from '@/config/appIdentity';
 import { isNativeApp } from '@/lib/platform/native';
+import { isTelegramOidcCallback } from '@/lib/auth/telegramOidc';
 
 /**
  * Where Supabase sends users after they tap the confirmation link in email.
@@ -25,6 +26,10 @@ export function getAuthRedirectUrl(): string {
 
 export function isAuthCallbackRoute(): boolean {
   if (typeof window === 'undefined') return false;
+
+  // Telegram OIDC login also returns to /auth/callback; it is handled by
+  // AuthScreen, not the email-confirmation screen.
+  if (isTelegramOidcCallback()) return false;
 
   const path = window.location.pathname.replace(/\/$/, '');
   if (path.endsWith('/auth/callback')) return true;
