@@ -1,17 +1,22 @@
 import { supabase } from '@/lib/supabase';
+import { getTelegramRedirectUri } from '@/lib/auth/telegramOidc';
 import { remove } from '@/lib/storage/localStore';
 import { STORAGE_KEYS } from '@/lib/storage/keys';
 import { useProfileStore } from '@/stores/profileStore';
 import { useCommitmentStore } from '@/stores/commitmentStore';
 import { useWaveStore } from '@/stores/waveStore';
 
-/** Authenticates with a Telegram OIDC id_token via Supabase Edge Function */
-export async function signInWithTelegramIdToken(idToken: string, nonce: string) {
+/** Authenticates with a Telegram OIDC authorization code via Supabase Edge Function */
+export async function signInWithTelegramCode(code: string, codeVerifier: string) {
   const { data, error } = await supabase.functions.invoke<{
     session: { access_token: string; refresh_token: string };
     user: unknown;
   }>('telegram-oidc-auth', {
-    body: { id_token: idToken, nonce },
+    body: {
+      code,
+      code_verifier: codeVerifier,
+      redirect_uri: getTelegramRedirectUri(),
+    },
   });
 
   if (error) {

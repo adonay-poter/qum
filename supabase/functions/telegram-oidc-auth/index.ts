@@ -101,22 +101,75 @@ Deno.serve(async (req: Request) => {
     return jsonError("Method not allowed", 405);
   }
 
-  let body: { id_token?: string; nonce?: string };
+  let body: {
+    id_token?: string;
+    nonce?: string;
+    code?: string;
+    code_verifier?: string;
+    redirect_uri?: string;
+  };
   try {
     body = await req.json();
   } catch {
     return jsonError("Invalid JSON request body", 400);
   }
 
-  if (!body.id_token) {
-    return jsonError("Missing id_token", 400);
+  const clientId = Deno.env.get("TELEGRAM_OIDC_CLIENT_ID")?.trim() || DEFAULT_CLIENT_ID;
+
+  let idToken = body.id_token;
+
+  // Authorization code flow: exchange the code (and PKCE verifier) for an
+  // id_token. The client secret never leaves the server.
+  if (!idToken && body.code) {
+    if (!body.code_verifier || !body.redirect_uri) {
+      return jsonError("Missing code_verifier or redirect_uri", 400);
+    }
+
+    const expectedRedirect =
+      Deno.env.get("TELEGRAM_OIDC_REDIRECT_URI")?.trim() ||
+      "https://qum.ethiodeploy.com/auth/callback";
+    const isLocalhostRedirect = /^http:\/\/localhost(:\d+)?\/auth\/callback$/.test(body.redirect_uri);
+    if (body.redirect_uri !== expectedRedirect && !isLocalhostRedirect) {
+      return jsonError("Invalid redirect_uri", 400);
+    }
+
+    const clientSecret = Deno.env.get("TELEGRAM_OIDC_CLIENT_SECRET")?.trim();
+    if (!clientSecret) {
+      return jsonError("Telegram OIDC client secret is not configured", 500);
+    }
+
+    const tokenRes = await fetch("https://oauth.telegram.org/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: body.code,
+        redirect_uri: body.redirect_uri,
+        client_id: clientId,
+        code_verifier: body.code_verifier,
+      }),
+    });
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData?.id_token) {
+      console.error("Telegram code exchange failed:", tokenData);
+      return jsonError(
+        tokenData?.error_description || tokenData?.error || "Telegram code exchange failed",
+        401
+      );
+    }
+    idToken = tokenData.id_token;
   }
 
-  const clientId = Deno.env.get("TELEGRAM_OIDC_CLIENT_ID")?.trim() || DEFAULT_CLIENT_ID;
+  if (!idToken) {
+    return jsonError("Missing id_token or code", 400);
+  }
 
   let claims: IdTokenClaims;
   try {
-    claims = await verifyIdToken(body.id_token);
+    claims = await verifyIdToken(idToken);
   } catch (e) {
     return jsonError(e instanceof Error ? e.message : "Invalid id_token", 401);
   }

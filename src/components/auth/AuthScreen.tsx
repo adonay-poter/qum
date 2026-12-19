@@ -3,10 +3,12 @@ import { Page } from '@/components/layout/Page';
 import { BilingualLockup } from '@/design-system/identity';
 import { useAuth } from '@/hooks/useAuth';
 import { TelegramLoginButton } from '@/components/auth/TelegramLoginButton';
+import { consumeTelegramOidcCallback } from '@/lib/auth/telegramOidc';
 
 export function AuthScreen() {
   const {
     signIn,
+    signInWithTelegram,
     openSignUp,
     verifiedEmailForSignIn,
     dismissVerifiedBanner,
@@ -21,6 +23,25 @@ export function AuthScreen() {
       setEmail(verifiedEmailForSignIn);
     }
   }, [verifiedEmailForSignIn]);
+
+  // Completes the Telegram OIDC redirect back to /auth/callback.
+  useEffect(() => {
+    const callback = consumeTelegramOidcCallback();
+    if (!callback) return;
+
+    if ('error' in callback) {
+      setError(callback.error);
+      return;
+    }
+
+    setBusy(true);
+    void signInWithTelegram(callback.code, callback.codeVerifier).then(({ error }) => {
+      if (error) setError(error.message);
+      setBusy(false);
+    });
+    // Runs once on mount; the callback params are consumed on first run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -37,11 +58,6 @@ export function AuthScreen() {
     if (result.error) setError(result.error.message);
     else dismissVerifiedBanner();
     setBusy(false);
-  };
-
-  const handleTelegramAuthSuccess = () => {
-    setError(null);
-    dismissVerifiedBanner();
   };
 
   const handleTelegramAuthError = (err: Error) => {
@@ -106,10 +122,7 @@ export function AuthScreen() {
         </div>
 
         <div className="mt-qum-md">
-          <TelegramLoginButton
-            onAuthSuccess={handleTelegramAuthSuccess}
-            onError={handleTelegramAuthError}
-          />
+          <TelegramLoginButton onError={handleTelegramAuthError} />
         </div>
 
         <button
