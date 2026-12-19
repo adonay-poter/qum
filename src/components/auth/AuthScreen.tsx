@@ -3,7 +3,7 @@ import { Page } from '@/components/layout/Page';
 import { BilingualLockup } from '@/design-system/identity';
 import { useAuth } from '@/hooks/useAuth';
 import { TelegramLoginButton } from '@/components/auth/TelegramLoginButton';
-import { consumeTelegramOidcCallback } from '@/lib/auth/telegramOidc';
+import { consumeTelegramOidcCallback, isTelegramOidcCallback } from '@/lib/auth/telegramOidc';
 
 export function AuthScreen() {
   const {
@@ -17,6 +17,8 @@ export function AuthScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // True while the Telegram redirect callback is being exchanged for a session.
+  const [telegramSignIn, setTelegramSignIn] = useState(() => isTelegramOidcCallback());
 
   useEffect(() => {
     if (verifiedEmailForSignIn) {
@@ -31,13 +33,15 @@ export function AuthScreen() {
 
     if ('error' in callback) {
       setError(callback.error);
+      setTelegramSignIn(false);
       return;
     }
 
     setBusy(true);
-    void signInWithTelegram(callback.code, callback.codeVerifier).then(({ error }) => {
-      if (error) setError(error.message);
+    void signInWithTelegram(callback.code, callback.codeVerifier).then(({ error: signInError }) => {
+      if (signInError) setError(signInError.message);
       setBusy(false);
+      setTelegramSignIn(false);
     });
     // Runs once on mount; the callback params are consumed on first run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -63,6 +67,25 @@ export function AuthScreen() {
   const handleTelegramAuthError = (err: Error) => {
     setError(err.message);
   };
+
+  // Shown right after Telegram redirects back, while the code is exchanged
+  // for a Supabase session.
+  if (telegramSignIn) {
+    return (
+      <Page>
+        <div className="flex h-full flex-col items-center justify-center gap-qum-md py-8 text-center">
+          <svg className="w-8 h-8 animate-spin text-tertiary" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+          <p className="text-body font-medium text-primary">Signing you in with Telegram…</p>
+          <p className="max-w-xs text-xs text-secondary">
+            Confirming your Telegram account and preparing your session.
+          </p>
+        </div>
+      </Page>
+    );
+  }
 
   return (
     <Page>
